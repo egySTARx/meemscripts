@@ -15,7 +15,7 @@ apt-get update && apt-get install -y curl ca-certificates
 ## 1. تثبيت IPv4
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/egySTARx/meemscripts/2a607670cd5266fe1cd90106f7b76e669f4d3b75/debian/technitium/static-ip.sh -o /root/meem-static-ip.sh && bash /root/meem-static-ip.sh
+curl -fsSL https://raw.githubusercontent.com/egySTARx/meemscripts/3db7bdad56d1f1e1c59aa3717ded3e0b4a118b25/debian/technitium/static-ip.sh -o /root/meem-static-ip.sh && bash /root/meem-static-ip.sh
 ```
 
 - يدعم ifupdown مع عنوان DHCP أو static في `/etc/network/interfaces` ومدخل auto أو allow-hotplug ومسار افتراضي موجود. يتوقف مع NetworkManager وsystemd-networkd وcloud-init وملفات interfaces.d غير الفارغة وresolv.conf المرتبط رمزيًا.
@@ -36,10 +36,27 @@ ip -4 route
 getent ahostsv4 download.technitium.com
 ```
 
-## 2. تثبيت Technitium
+## 2. اختار طريقة تثبيت واحدة على سيرفر جديد
+
+### أ. راوترات MikroTik على Bridge واحد مع دعم EoIP
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/egySTARx/meemscripts/2a607670cd5266fe1cd90106f7b76e669f4d3b75/debian/technitium/install-technitium.sh -o /root/meem-technitium.sh && bash /root/meem-technitium.sh
+curl -fsSL https://raw.githubusercontent.com/egySTARx/meemscripts/3db7bdad56d1f1e1c59aa3717ded3e0b4a118b25/debian/technitium/install-technitium.sh -o /root/meem-technitium.sh && bash /root/meem-technitium.sh --routers
+```
+
+- أدخل عدد الراوترات، ثم IP كل راوتر على شبكة السيرفر بدون بادئة. أدخل كل شبكات المشتركين التابعة لنفس الراوتر في سطر واحد، مثل `172.20.0.0/16 192.168.70.0/24`. لا تكرر شبكة ولا تجمع شبكتين متداخلتين. ضمن EoIP استخدم عنوان الراوتر البعيد نفسه إذا كان على نفس شبكة الربط ويمكن الوصول إليه مباشرة.
+- يضاف كل IP للراوتر تلقائيًا لصلاحية DNS. لو الراوتر بيستخدم عنوان مصدر مختلف لازم تراعي ده. عشان المشتركين يظهروا منفصلين خلّيهم يستخدموا عنوان السيرفر مباشرة عبر DHCP أو PPP. تجنب تحويل DNS إلى راوتر بيرجعه للسيرفر.
+- اكتب `ALL` للسماح لكل شبكات المشتركين بفتح شاشة تسجيل الدخول. اضغط Enter لتخطي عناوين الإدارة الإضافية أو اكتب IP جهازك الموثوق على شبكة الربط. بدل ALL تقدر تكتب عناوين الإدارة فقط. راجع صلاحيات الدخول وفعّل التحقق بخطوتين، لأن كل مشترك مسموح له بالوصول يقدر يحاول تسجيل الدخول.
+- في هذا الوضع يُتاح HTTPS على TCP 53443 فقط للإدارة من الشبكة. الخدمة المحلية على 5380 تظل متاحة من السيرفر. يطلب المثبت من Technitium توليد شهادة ذاتية التوقيع. قارن بصمة SHA-256 في المتصفح بالبصمة المعروضة على كونسول السيرفر قبل تسجيل الدخول. لا تتجاوز تحذير الشهادة بدون التحقق.
+- أدخل DNS أساسي واحتياطي مختلفين وكلمة مرور قوية لحساب admin، وراجع المسارات قبل كتابة `INSTALL`. اختار كونسول الـ VM لتجنب تأثر جلسة SSH. المسارات تضاف عند التثبيت وتُستعاد بواسطة `/etc/network/if-up.d/meem-technitium` مع ifupdown. لو تعطل هذا الوضع أثناء التثبيت شغّل نفس الملف مع `--routers --resume` بنفس القيم.
+- بعد النجاح راجع ملفات `/root/meem-technitium/router-*.rsc` على السيرفر. نفّذ محتوى كل ملف على الراوتر المطابق فقط. الملفات تُضيف استثناءات srcnat أمام أول masquerade ثابت وفعّال. راجع ترتيب قواعد NAT، وأي DNS redirect أو PCC أو حجب في forward. لا يغيّر المثبت الراوترات تلقائيًا. قواعد NAT لا تمنح صلاحية المرور في forward.
+- تأكد من مسار كل عميل عبر `ip route get CLIENT_IP` ومن وصول طلبات جديدة بهوية العميل الفعلية. جرّب DNS من الراوتر ومن عميل خلفه، وافتح `https://SERVER_IP:53443/` من شبكة مسموحة. مع ALL توقّع ظهور شاشة الدخول لكل المشتركين. تأكد أن منفذ HTTP غير متاح خارجيًا. التحقق من الـ API وتطبيق المسارات تم بالمحاكاة فقط.
+
+### ب. الوضع التقليدي بدون إنشاء مسارات أو ملفات MikroTik
+
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/egySTARx/meemscripts/3db7bdad56d1f1e1c59aa3717ded3e0b4a118b25/debian/technitium/install-technitium.sh -o /root/meem-technitium.sh && bash /root/meem-technitium.sh
 ```
 
 أدخل عنوان الإدارة أو شبكاتها، ثم عناوين العملاء أو شبكاتهم، ثم خادمَي DNS مختلفين وكلمة مرور admin من 12 حرفًا على الأقل. افصل الشبكات بمسافة أو فاصلة واستخدم عنوان الشبكة الصحيح مع البادئة. راجع الملخص ثم اكتب `INSTALL`.
@@ -60,7 +77,7 @@ dig @127.0.0.1 example.com A
 dig +tcp @127.0.0.1 example.com A
 ```
 
-اختبر من عميل مسموح ومن جهاز خارج القوائم باستخدام عنوان السيرفر الفعلي. تأكد أن العميل يحصل على إجابة وأن المصدر غير المسموح لا يحصل عليها. تأكد أن لوحة الإدارة محجوبة عن العملاء. كرر الاختبار بعد إعادة تشغيل مخططة قبل توزيع الـ DNS على المشتركين.
+اختبر من عميل مسموح ومن جهاز خارج القوائم باستخدام عنوان السيرفر الفعلي. تأكد أن العميل يحصل على إجابة وأن المصدر غير المسموح لا يحصل عليها. في الوضع التقليدي تأكد أن لوحة الإدارة محجوبة عن العملاء غير المصرح لهم. كرر الاختبار بعد إعادة تشغيل مخططة قبل توزيع الـ DNS على المشتركين.
 
 للدخول الآمن من جهازك استخدم نفق SSH بحسابك وعنوان السيرفر الفعليين ثم افتح `http://127.0.0.1:15380/` على جهازك. تجنب نشر لوحة HTTP على الإنترنت.
 
