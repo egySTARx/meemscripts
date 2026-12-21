@@ -211,9 +211,11 @@ def setup(preview):
         print(candidate)
         return
     print('SSH may disconnect. Reconnect to', ip.ip, 'and confirm as root within 3 minutes:')
-    print('    python3 /run/meem-ip/confirm')
+    confirm = ('meem confirm' if os.environ.get('MEEM_TOOLKIT') == '1'
+               else 'python3 /run/meem-ip/confirm')
+    print('    ' + confirm)
     print('Without confirmation, the old profile is restored. Do not reboot during the trial.')
-    if input('Type APPLY to begin: ') != 'APPLY':
+    if input('Start the temporary IP trial? [y/N] ').strip().lower() not in ('y', 'yes', 'apply'):
         return
     d = Path(tempfile.mkdtemp(prefix='meem-ip-',dir='/root'))
     unit = 'meem-ip-'+str(time.time_ns())
@@ -233,7 +235,7 @@ def setup(preview):
         PENDING.unlink()
         raise
     run('systemd-run','--unit='+unit+'-apply','--property=RemainAfterExit=yes','/usr/bin/python3',str(d/'confirm'),'apply')
-    print('Check the new connection, then run: python3 /run/meem-ip/confirm')
+    print('Check the new connection, then run:', confirm)
 
 if __name__ == '__main__':
     try:
