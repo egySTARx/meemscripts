@@ -124,3 +124,91 @@ for ip, gw in [('192.0.2.0/24','192.0.2.1'),('192.0.2.10/24','198.51.100.1'),
     raise AssertionError(ip)
 print('PASS  static IPv4 validation and idempotence')
 PY
+
+# Test the launcher in a private directory without touching /usr/local/bin.
+install_meem debian/setup.sh "$tmp/meem"
+install_meem debian/setup.sh "$tmp/meem"
+cmp debian/setup.sh "$tmp/meem"
+[[ $(stat -c %a "$tmp/meem") == 755 ]]
+bash "$tmp/meem" --help | grep -F 'meem confirm' >/dev/null
+printf 'unrelated\n' > "$tmp/foreign"
+if install_meem debian/setup.sh "$tmp/foreign" 2>/dev/null; then exit 1; fi
+grep -qx unrelated "$tmp/foreign"
+ln -s "$tmp/meem" "$tmp/alias"
+if install_meem debian/setup.sh "$tmp/alias" 2>/dev/null; then exit 1; fi
+echo 'PASS  install, update and collision protection'
+
+(
+    VERSION_ID=13
+    platform() { echo kvm; }
+    ip() { echo '2: ens18 inet 192.0.2.3/24'; }
+    console_style
+    dashboard > "$tmp/dashboard"
+    for i in {1..20}; do grep -Eq "(^| +)$i  " "$tmp/dashboard"; done
+    grep -Fq 'ens18  192.0.2.3/24' "$tmp/dashboard"
+)
+printf 'import sys\nprint(sys.argv[1])\n' > "$tmp/confirm"
+for task in y Y confirm; do [[ $(trial_action "$task" "$tmp") == confirm ]]; done
+for task in r R rollback; do [[ $(trial_action "$task" "$tmp") == rollback ]]; done
+[[ $(trial_action '' "$tmp") == 'No action.'* ]]
+echo 'PASS  20 menu entries and IPv4 confirmation/rollback aliases'
+
+valid_hostname dns-01
+for name in localhost LOCALHOST 123 -abc invalid. abc_123 'bad name'; do
+    if valid_hostname "$name"; then exit 1; fi
+done
+printf '127.0.0.1 localhost\n127.0.1.1 dns-01 alias\n::1 localhost\n' > "$tmp/hosts"
+render_hosts dns-01 dns-02 "$tmp/hosts" > "$tmp/result"
+grep -qx '127.0.1.1 dns-02 alias' "$tmp/result"
+if render_hosts other test "$tmp/hosts" >/dev/null; then exit 1; fi
+for port in 1 22 2222 65535; do valid_port "$port"; done
+for port in 0 00022 65536 -1 '22;echo' '1:65535'; do
+    if valid_port "$port"; then exit 1; fi
+done
+[[ $(network_source 192.0.2.42) == 192.0.2.42/32 ]]
+[[ $(network_source 2001:db8::/64) == 2001:db8::/64 ]]
+for bad in '0.0.0.0/0' '::/0' '192.0.2.15/24' 'any'; do
+    if network_source "$bad" >/dev/null 2>&1; then exit 1; fi
+done
+[[ $(suggest_swap 1024) == 2048 && $(suggest_swap 4096) == 4096 && $(suggest_swap 16384) == 8192 ]]
+sed -n '/^APT::Periodic::Enable/,/^APT$/p' debian/setup.sh | sed '$d' > "$tmp/security.conf"
+apt-config -c "$tmp/security.conf" dump > "$tmp/parsed"
+grep -q 'label=Debian-Security' "$tmp/parsed"
+grep -q 'Automatic-Reboot "false"' "$tmp/parsed"
+echo 'PASS  hostname, firewall input, swap and APT policy'
+
+(
+    runuser() { shift 3; "$@"; }
+    mkdir "$tmp/home"
+    ssh-keygen -q -t ed25519 -N '' -f "$tmp/test-user"
+    pub=$(cut -d' ' -f1,2 "$tmp/test-user.pub")
+    append_key demo "$tmp/home" "$pub"
+    append_key demo "$tmp/home" "$pub"
+    [[ $(wc -l < "$tmp/home/.ssh/authorized_keys") == 1 ]]
+    [[ $(stat -c %a "$tmp/home/.ssh/authorized_keys") == 600 ]]
+    mv "$tmp/home/.ssh/authorized_keys" "$tmp/home/real"
+    ln -s "$tmp/home/real" "$tmp/home/.ssh/authorized_keys"
+    if append_key demo "$tmp/home" "$pub" 2>/dev/null; then exit 1; fi
+)
+echo 'PASS  public key idempotence and symlink guard'
+
+(
+    packages() { echo "$*" > "$tmp/packages"; }
+    systemctl() { echo "$*" >> "$tmp/units"; }
+    docker() { return 0; }
+    installed() { return 1; }
+    ask() { return 0; }
+    VERSION_ID=12; docker_setup
+    grep -qx 'docker.io docker-compose' "$tmp/packages"
+    VERSION_ID=13; docker_setup
+    grep -qx 'docker.io docker-compose docker-cli' "$tmp/packages"
+)
+(
+    packages() { :; }
+    systemctl() { return 1; }
+    ufw() { echo "$*" >> "$tmp/ufw"; }
+    firewall <<< $'2\n8443\ntcp\n192.0.2.0/24\ny'
+    grep -qx 'allow proto tcp from 192.0.2.0/24 to any port 8443' "$tmp/ufw"
+    if grep -Eq 'enable|delete|reset' "$tmp/ufw"; then exit 1; fi
+)
+echo 'PASS  Debian container package choices and additive firewall rules'

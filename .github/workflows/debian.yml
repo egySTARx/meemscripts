@@ -27,8 +27,10 @@ jobs:
           docker run --rm -v "$PWD:/repo:ro" -w /repo debian:${{ matrix.debian }}-slim bash -ec '
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -qq
-            apt-get install -y --no-install-recommends openssh-server python3 util-linux
+            apt-get install -y --no-install-recommends openssh-server python3 util-linux shellcheck
             install -d -m 0755 /run/sshd
             test -x /usr/sbin/sshd
+            shellcheck -S error debian/setup.sh tests/check.sh
+            apt-get -s install --no-install-recommends fail2ban python3-systemd nftables ufw unattended-upgrades docker.io docker-compose >/dev/null
             bash tests/check.sh
           '
